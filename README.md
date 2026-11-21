@@ -1,7 +1,6 @@
 [![LICENSE](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/ryntric/channels-rs/blob/master/LICENSE)
 [![Build](https://github.com/ryntric/channels-rs/actions/workflows/build.yml/badge.svg)](https://github.com/ryntric/channels-rs/actions/workflows/build.yml)
 [![Test](https://github.com/ryntric/channels-rs/actions/workflows/test.yml/badge.svg)](https://github.com/ryntric/channels-rs/actions/workflows/test.yml)
-[![Bench](https://github.com/ryntric/channels-rs/actions/workflows/bench.yml/badge.svg)](https://github.com/ryntric/channels-rs/actions/workflows/bench.yml)
 ![GitHub forks](https://img.shields.io/github/forks/ryntric/channels-rs?style=flat&label=Forks)
 ![GitHub contributors](https://img.shields.io/github/contributors/ryntric/channels-rs?style=flat&label=Contributors)
 [![Downloads](https://img.shields.io/crates/dr/channels-rs?style=flat&label=Downloads)](https://crates.io/crates/channels-rs)
