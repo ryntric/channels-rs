@@ -1,7 +1,7 @@
 use crate::cursor::LogicalRange;
 use crate::sequence::{LocalSequence, SharedSequence};
-use alloc::sync::Arc;
 use core::sync::atomic::Ordering::Relaxed;
+use std::sync::Arc;
 
 pub(crate) type ReservationResult = Result<LogicalRange, i64>;
 
@@ -17,32 +17,32 @@ pub(crate) struct LocalReservation {
     inner: LocalSequence,
 }
 
-impl Reservation for LocalReservation {
-    #[inline(always)]
-    fn reserved(&self) -> i64 {
-        self.inner.get()
-    }
-
-    #[inline(always)]
-    fn try_reserve(&self, expected: i64, next: i64) -> ReservationResult {
-        self.inner.set(next);
-        Ok(LogicalRange::new(expected + 1, next))
-    }
-}
-
 #[derive(Default, Clone)]
 #[repr(transparent)]
 pub(crate) struct SharedReservation {
     inner: Arc<SharedSequence>,
 }
 
+impl Reservation for LocalReservation {
+    #[inline]
+    fn reserved(&self) -> i64 {
+        self.inner.get()
+    }
+
+    #[inline]
+    fn try_reserve(&self, expected: i64, next: i64) -> ReservationResult {
+        self.inner.set(next);
+        Ok(LogicalRange::new(expected + 1, next))
+    }
+}
+
 impl Reservation for SharedReservation {
-    #[inline(always)]
+    #[inline]
     fn reserved(&self) -> i64 {
         self.inner.load(Relaxed)
     }
 
-    #[inline(always)]
+    #[inline]
     fn try_reserve(&self, expected: i64, next: i64) -> ReservationResult {
         self.inner
             .compare_exchange_weak(expected, next, Relaxed, Relaxed)

@@ -11,47 +11,34 @@ pub(crate) struct LogicalRange {
     high: i64,
 }
 
-pub(crate) trait Cursor: Send + Sync {
-    fn upper_bound(&self) -> i64;
-
-    fn highest_available(&self, low: i64, high: i64, limit: i64) -> i64;
-}
-
-pub(crate) trait ProducerCursor: Cursor {
-    fn publish(&self, range: LogicalRange);
-
-    fn publish_range(&self, range: LogicalRange);
-}
-
-pub(crate) trait ConsumerCursor: Cursor {
-    fn complete(&self, range: LogicalRange);
-
-    fn complete_range(&self, range: LogicalRange);
-}
-
-pub(crate) struct TrackedCursor {
-    reservation: SharedReservation,
-    availability: TrackingBuffer,
-}
-
 impl LogicalRange {
     pub fn new(low: i64, high: i64) -> Self {
         Self { low, high }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn len(&self) -> usize {
         (self.high - self.low + 1) as usize
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn low(&self) -> i64 {
         self.low
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn high(&self) -> i64 {
         self.high
+    }
+}
+
+impl IntoIterator for &LogicalRange {
+    type Item = i64;
+    type IntoIter = RangeInclusive<i64>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.low..=self.high
     }
 }
 
@@ -59,10 +46,37 @@ impl IntoIterator for LogicalRange {
     type Item = i64;
     type IntoIter = RangeInclusive<i64>;
 
-    #[inline(always)]
+    #[inline]
     fn into_iter(self) -> Self::IntoIter {
         self.low..=self.high
     }
+}
+
+pub(crate) trait Cursor {
+    fn upper_bound(&self) -> i64;
+
+    fn highest_available(&self, low: i64, high: i64, limit: i64) -> i64;
+}
+
+pub(crate) trait CancellableCursor<R: Reservation>: Cursor {
+    fn cancel(&self, reservation: &R, range: LogicalRange);
+}
+
+pub(crate) trait ProducerCursor: Cursor {
+    fn publish(&self, sequence: i64);
+
+    fn publish_range(&self, range: LogicalRange);
+}
+
+pub(crate) trait ConsumerCursor: Cursor {
+    fn complete(&self, sequence: i64);
+
+    fn complete_range(&self, range: LogicalRange);
+}
+
+pub(crate) struct TrackedCursor {
+    reservation: SharedReservation,
+    availability: TrackingBuffer,
 }
 
 impl TrackedCursor {
@@ -75,12 +89,12 @@ impl TrackedCursor {
 }
 
 impl Cursor for TrackedCursor {
-    #[inline(always)]
+    #[inline]
     fn upper_bound(&self) -> i64 {
         self.reservation.reserved()
     }
 
-    #[inline(always)]
+    #[inline]
     fn highest_available(&self, low: i64, high: i64, limit: i64) -> i64 {
         self.availability.get_available(low, high, limit)
     }
@@ -93,60 +107,60 @@ pub(crate) struct DirectCursor {
 }
 
 impl Cursor for DirectCursor {
-    #[inline(always)]
+    #[inline]
     fn upper_bound(&self) -> i64 {
         self.committed.load(Acquire)
     }
 
-    #[inline(always)]
+    #[inline]
     fn highest_available(&self, _: i64, high: i64, _: i64) -> i64 {
         high
     }
 }
 
 impl ProducerCursor for DirectCursor {
-    #[inline(always)]
-    fn publish(&self, range: LogicalRange) {
-        self.committed.store(range.high(), Release);
+    #[inline]
+    fn publish(&self, sequence: i64) {
+        self.committed.store(sequence, Release);
     }
 
-    #[inline(always)]
+    #[inline]
     fn publish_range(&self, range: LogicalRange) {
-        self.publish(range);
+        self.committed.store(range.high(), Release);
     }
 }
 
 impl ConsumerCursor for DirectCursor {
-    #[inline(always)]
-    fn complete(&self, range: LogicalRange) {
-        self.committed.store(range.high(), Release);
+    #[inline]
+    fn complete(&self, sequence: i64) {
+        self.committed.store(sequence, Release);
     }
 
-    #[inline(always)]
+    #[inline]
     fn complete_range(&self, range: LogicalRange) {
-        self.publish(range);
+        self.committed.store(range.high(), Release);
     }
 }
 
 impl ProducerCursor for TrackedCursor {
-    #[inline(always)]
-    fn publish(&self, range: LogicalRange) {
-        self.availability.set(range.high());
+    #[inline]
+    fn publish(&self, sequence: i64) {
+        self.availability.set(sequence);
     }
 
-    #[inline(always)]
+    #[inline]
     fn publish_range(&self, range: LogicalRange) {
         self.availability.set_range(range.low(), range.high());
     }
 }
 
 impl ConsumerCursor for TrackedCursor {
-    #[inline(always)]
-    fn complete(&self, range: LogicalRange) {
-        self.availability.set(range.high());
+    #[inline]
+    fn complete(&self, sequence: i64) {
+        self.availability.set(sequence);
     }
 
-    #[inline(always)]
+    #[inline]
     fn complete_range(&self, range: LogicalRange) {
         self.availability.set_range(range.low(), range.high());
     }

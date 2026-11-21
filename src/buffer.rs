@@ -22,7 +22,7 @@ pub struct SlicePtr<'a, T> {
 impl<'a, T> Iterator for SlicePtr<'a, T> {
     type Item = &'a mut MaybeUninit<T>;
 
-    #[inline(always)]
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         if self.len == 0 {
             return None;
@@ -45,7 +45,7 @@ pub struct RawParts<'a, T> {
 impl<'a, T> Iterator for RawParts<'a, T> {
     type Item = &'a mut MaybeUninit<T>;
 
-    #[inline(always)]
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         if self.first.len != 0 {
             return self.first.next();
@@ -53,7 +53,7 @@ impl<'a, T> Iterator for RawParts<'a, T> {
         self.second.next()
     }
 
-    #[inline(always)]
+    #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         let len = self.first.len + self.second.len;
         (len, Some(len))
@@ -114,42 +114,42 @@ impl<T> Buffer<T> {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub const fn capacity(&self) -> i64 {
         self.capacity
     }
 
-    #[inline(always)]
+    #[inline]
     const fn wrap_sequence(&self, sequence: i64) -> usize {
         (sequence & self.mask) as usize
     }
 
-    #[inline(always)]
+    #[inline]
     pub unsafe fn write(&self, sequence: i64, value: T) {
         let index = self.wrap_sequence(sequence);
         unsafe { (*self.ptr.as_ptr().add(index)).write(value) };
     }
 
-    #[inline(always)]
+    #[inline]
     pub unsafe fn take(&self, sequence: i64) -> T {
         let index = self.wrap_sequence(sequence);
         unsafe { (*self.ptr.as_ptr().add(index)).assume_init_read() }
     }
 
-    #[inline(always)]
+    #[inline]
     pub unsafe fn get_ref(&self, sequence: i64) -> &T {
         let index = self.wrap_sequence(sequence);
         unsafe { (*self.ptr.as_ptr().add(index)).assume_init_ref() }
     }
 
     #[cfg(feature = "emplace")]
-    #[inline(always)]
+    #[inline]
     pub unsafe fn get_ptr(&self, sequence: i64) -> *mut MaybeUninit<T> {
         let index = self.wrap_sequence(sequence);
         unsafe { self.ptr.as_ptr().add(index) }
     }
 
-    #[inline(always)]
+    #[inline]
     fn slice_range(&self, range: &LogicalRange) -> SliceRange {
         let start = self.wrap_sequence(range.low());
         let capacity = self.capacity as usize;
@@ -165,7 +165,7 @@ impl<T> Buffer<T> {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub unsafe fn raw_parts<'a>(&self, range: &LogicalRange) -> RawParts<'a, T> {
         let slice_range = self.slice_range(range);
         let ptr = self.ptr.as_ptr().cast::<MaybeUninit<T>>();
@@ -184,15 +184,31 @@ impl<T> Buffer<T> {
         RawParts { first, second }
     }
 
+    #[inline]
+    pub unsafe fn drop(&self, sequence: i64) {
+        let index = self.wrap_sequence(sequence);
+        unsafe { (*self.ptr.as_ptr().add(index)).assume_init_drop() }
+    }
+
+    #[inline]
+    pub unsafe fn drop_range(&self, range: &LogicalRange) {
+        let parts = unsafe { self.raw_parts(range) };
+        for slot in parts {
+            unsafe { slot.assume_init_drop() }
+        }
+    }
+
     /// # Safety
     ///
     /// Every slot in the range must contain a valid T.
     /// Each slot must be visited at most once.
     /// No concurrent access or outstanding references are allowed.
-    pub unsafe fn free(self, low: i64, high: i64) {
-        for sequence in low..=high {
-            let index = self.wrap_sequence(sequence);
-            unsafe { (*self.ptr.as_ptr().add(index)).assume_init_drop() }
+    pub unsafe fn free(self, ranges: &[LogicalRange]) {
+        for range in ranges {
+            for sequence in range.low()..=range.high() {
+                let index = self.wrap_sequence(sequence);
+                unsafe { (*self.ptr.as_ptr().add(index)).assume_init_drop() }
+            }
         }
     }
 }

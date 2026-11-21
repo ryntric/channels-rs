@@ -13,19 +13,19 @@ pub(crate) struct LocalCache {
 }
 
 impl Clone for LocalCache {
-    #[inline(always)]
+    #[inline]
     fn clone(&self) -> Self {
         Self::default()
     }
 }
 
 impl Cache for LocalCache {
-    #[inline(always)]
+    #[inline]
     fn value(&self) -> i64 {
         self.inner.get()
     }
 
-    #[inline(always)]
+    #[inline]
     fn set_value(&self, value: i64) {
         self.inner.set(value)
     }

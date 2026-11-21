@@ -1,6 +1,6 @@
 use crate::cache::LocalCache;
 use crate::claim::ClaimEndpoint;
-use crate::core::Result;
+use crate::core::PushResult;
 use crate::core::{ChannelCore, GenericReceiver, GenericSender};
 use crate::cursor::{DirectCursor, TrackedCursor};
 use crate::lease::{ReadLease, WriteLease};
@@ -24,22 +24,22 @@ macro_rules! sender {
                 }
             }
 
-            #[inline(always)]
-            pub fn try_push(&self, value: T) -> Result<T> {
+            #[inline]
+            pub fn try_push(&self, value: T) -> PushResult<T> {
                 self.inner.try_push(value)
             }
 
-            #[inline(always)]
+            #[inline]
             pub fn push(&self, value: T) {
                 self.inner.push(value)
             }
 
-            #[inline(always)]
+            #[inline]
             pub fn try_lease(&self, n: usize) -> Option<impl WriteLease<T>> {
                 self.inner.try_lease(n)
             }
 
-            #[inline(always)]
+            #[inline]
             pub fn lease(&self, n: usize) -> impl WriteLease<T> {
                 self.inner.lease(n)
             }
@@ -61,22 +61,22 @@ macro_rules! receiver {
                 }
             }
 
-            #[inline(always)]
+            #[inline]
             pub fn try_take(&self) -> Option<T> {
                 self.inner.try_take()
             }
 
-            #[inline(always)]
+            #[inline]
             pub fn take(&self) -> T {
                 self.inner.take()
             }
 
-            #[inline(always)]
+            #[inline]
             pub fn try_lease(&self, n: usize) -> Option<impl ReadLease<T>> {
                 self.inner.try_lease(n)
             }
 
-            #[inline(always)]
+            #[inline]
             pub fn lease(&self, n: usize) -> impl ReadLease<T> {
                 self.inner.lease(n)
             }

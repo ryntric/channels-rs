@@ -53,7 +53,7 @@ where
     P: ProducerCursor,
     C: ConsumerCursor,
 {
-    #[inline(always)]
+    #[inline]
     fn write(&mut self, value: T) {
         if let Some(slot) = self.parts.next() {
             slot.write(value);
@@ -61,7 +61,7 @@ where
     }
 
     #[cfg(feature = "emplace")]
-    #[inline(always)]
+    #[inline]
     unsafe fn maybe_uninit_slot<F>(&mut self) -> Option<&mut MaybeUninit<T>> {
         self.parts.next()
     }
@@ -106,7 +106,7 @@ where
     P: ProducerCursor,
     C: ConsumerCursor,
 {
-    #[inline(always)]
+    #[inline]
     fn read(&mut self) -> Option<T> {
         self.parts
             .next()

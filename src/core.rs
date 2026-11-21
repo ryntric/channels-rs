@@ -1,16 +1,17 @@
 use crate::cache::Cache;
-use crate::claim::ClaimResult::Unavailable;
-use crate::claim::{AvailabilityResult, ClaimEndpoint, ClaimResult};
+use crate::claim::{AvailabilityResult, ClaimEndpoint};
 use crate::cursor::{ConsumerCursor, LogicalRange, ProducerCursor};
 use crate::lease::{GenericReadLease, GenericWriteLease, ReadLease, WriteLease};
 use crate::reservation::Reservation;
 use crate::ring_buffer::RingBuffer;
 
 use crate::buffer::RawParts;
+use crate::claim;
 use alloc::sync::Arc;
+use claim::ClaimResult;
 use core::mem::MaybeUninit;
 
-pub type Result<T> = core::result::Result<(), T>;
+pub type PushResult<T> = Result<(), T>;
 
 pub(crate) struct ChannelCore<T, P, C>
 where
@@ -35,7 +36,7 @@ where
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn assert_claim_size(&self, n: i64) {
         let capacity = self.ring_buffer.capacity();
 
@@ -45,68 +46,58 @@ where
         );
     }
 
-    #[inline(always)]
+    #[inline]
     pub unsafe fn take(&self, sequence: i64) -> T {
         unsafe { self.ring_buffer.take(sequence) }
     }
 
-    #[inline(always)]
+    #[inline]
     pub unsafe fn write(&self, sequence: i64, value: T) {
         unsafe { self.ring_buffer.write(sequence, value) }
     }
 
-    #[inline(always)]
-    pub unsafe fn raw_parts<'a>(&self, range: &LogicalRange) -> RawParts<'a, T> {
+    #[inline]
+    pub unsafe fn raw_parts(&self, range: &LogicalRange) -> RawParts<'_, T> {
         unsafe { self.ring_buffer.raw_parts(range) }
     }
 
     #[cfg(feature = "emplace")]
-    #[inline(always)]
+    #[inline]
     pub unsafe fn get_ptr(&self, sequence: i64) -> *mut MaybeUninit<T> {
         unsafe { self.ring_buffer.get_ptr(sequence) }
     }
 
-    #[inline(always)]
-    pub fn read_lease(&self, range: LogicalRange) -> impl ReadLease<T> {
-        GenericReadLease::new(self, range, unsafe { self.raw_parts(&range) })
-    }
-
-    #[inline(always)]
-    pub fn write_lease(&self, range: LogicalRange) -> impl WriteLease<T> {
-        GenericWriteLease::new(self, range, unsafe { self.raw_parts(&range) })
-    }
-
-    #[inline(always)]
+    #[inline]
     pub fn capacity(&self) -> i64 {
         self.ring_buffer.capacity()
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn producer_cursor(&self) -> &P {
         &self.producer_cursor
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn consumer_cursor(&self) -> &C {
         &self.consumer_cursor
     }
 
-    #[inline(always)]
-    pub fn publish(&self, range: LogicalRange) {
-        self.producer_cursor.publish(range);
+    #[inline]
+    pub fn publish(&self, sequence: i64) {
+        self.producer_cursor.publish(sequence);
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn publish_range(&self, range: LogicalRange) {
         self.producer_cursor.publish_range(range);
     }
 
-    #[inline(always)]
-    pub fn complete(&self, range: LogicalRange) {
-        self.consumer_cursor.complete(range);
+    #[inline]
+    pub fn complete(&self, sequence: i64) {
+        self.consumer_cursor.complete(sequence);
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn complete_range(&self, range: LogicalRange) {
         self.consumer_cursor.complete_range(range);
     }
@@ -143,27 +134,27 @@ where
     type Reservation = R;
     type Gating = C;
 
-    #[inline(always)]
+    #[inline]
     fn cache(&self) -> &Self::Cache {
         &self.cache
     }
 
-    #[inline(always)]
+    #[inline]
     fn reservation(&self) -> &Self::Reservation {
         &self.reservation
     }
 
-    #[inline(always)]
+    #[inline]
     fn gating(&self) -> &Self::Gating {
         self.core.consumer_cursor()
     }
 
-    #[inline(always)]
+    #[inline]
     fn try_claim(&self, n: i64, current: i64) -> ClaimResult {
         let next = current + n;
         let required = next - self.core.capacity();
         if self.try_ensure_availability(required, next) == AvailabilityResult::Unavailable {
-            return Unavailable;
+            return ClaimResult::Unavailable;
         }
 
         match self.reservation().try_reserve(current, next) {
@@ -184,22 +175,22 @@ where
     type Reservation = R;
     type Gating = P;
 
-    #[inline(always)]
+    #[inline]
     fn cache(&self) -> &Self::Cache {
         &self.cache
     }
 
-    #[inline(always)]
+    #[inline]
     fn reservation(&self) -> &Self::Reservation {
         &self.reservation
     }
 
-    #[inline(always)]
+    #[inline]
     fn gating(&self) -> &Self::Gating {
         self.core.producer_cursor()
     }
 
-    #[inline(always)]
+    #[inline]
     fn try_claim(&self, n: i64, current: i64) -> ClaimResult {
         if self.try_ensure_availability(current + 1, current + n) == AvailabilityResult::Unavailable
         {
@@ -231,34 +222,28 @@ where
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn core(&self) -> &Arc<ChannelCore<T, P, C>> {
         &self.core
     }
 
-    #[inline(always)]
-    pub fn try_push(&self, value: T) -> Result<T> {
+    #[inline]
+    pub fn try_push(&self, value: T) -> PushResult<T> {
         let Some(range) = self.try_claim_n(1) else {
             return Err(value);
         };
 
-        unsafe { self.core.write(range.high(), value) }
-        self.core.publish(range);
+        let sequence = range.high();
+
+        unsafe { self.core.write(sequence, value) }
+        self.core.publish(sequence);
 
         Ok(())
     }
 
-    /// Attempts to reserve and initialize one element.
-    ///
-    /// # Safety
-    ///
-    /// - The callback must fully initialize the slot.
-    /// - The callback must not unwind.
-    /// - The slot must not be initialized more than once.
-    /// - No references to the slot may escape the callback.
     #[cfg(feature = "emplace")]
-    #[inline(always)]
-    pub unsafe fn try_emplace<F>(&self, f: F) -> Result<F>
+    #[inline]
+    pub unsafe fn try_emplace<F>(&self, f: F) -> PushResult<F>
     where
         F: FnOnce(&mut MaybeUninit<T>),
     {
@@ -266,63 +251,58 @@ where
             return Err(f);
         };
 
-        unsafe { f(&mut *self.core.get_ptr(range.high())) };
+        let sequence = range.high();
 
-        self.core.publish(range);
+        unsafe { f(&mut *self.core.get_ptr(sequence)) };
+
+        self.core.publish(sequence);
 
         Ok(())
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn push(&self, value: T) {
         let range = self.claim_n(1);
+        let sequence = range.high();
 
-        unsafe { self.core.write(range.high(), value) }
-        self.core.publish(range);
+        unsafe { self.core.write(sequence, value) }
+        self.core.publish(sequence);
     }
 
-    /// Reserves and initialize one element.
-    ///
-    /// # Safety
-    ///
-    /// - The callback must fully initialize the slot.
-    /// - The callback must not unwind.
-    /// - The slot must not be initialized more than once.
-    /// - No references to the slot may escape the callback.
     #[cfg(feature = "emplace")]
-    #[inline(always)]
+    #[inline]
     pub unsafe fn emplace<F>(&self, f: F)
     where
         F: FnOnce(&mut MaybeUninit<T>),
     {
         let range = self.claim_n(1);
+        let sequence = range.high();
 
-        unsafe { f(&mut *self.core.get_ptr(range.high())) };
+        unsafe { f(&mut *self.core.get_ptr(sequence)) };
 
-        self.core.publish(range);
+        self.core.publish(sequence);
     }
 
-    fn try_lease_n(&self, n: i64) -> Option<impl WriteLease<T>> {
-        let range = self.try_claim_n(n)?;
-        Some(self.core.write_lease(range))
-    }
-
+    #[inline]
     pub fn try_lease(&self, n: usize) -> Option<impl WriteLease<T>> {
         let n = n as i64;
         self.core.assert_claim_size(n);
-        self.try_lease_n(n)
+
+        let range = self.try_claim_n(n)?;
+        let parts = unsafe { self.core.raw_parts(&range) };
+
+        Some(GenericWriteLease::new(&self.core, range, parts))
     }
 
+    #[inline]
     pub fn lease(&self, n: usize) -> impl WriteLease<T> {
         let n = n as i64;
         self.core.assert_claim_size(n);
 
-        loop {
-            if let Some(lease) = self.try_lease_n(n) {
-                return lease;
-            }
-            core::hint::spin_loop();
-        }
+        let range = self.claim_n(n);
+        let parts = unsafe { self.core.raw_parts(&range) };
+
+        GenericWriteLease::new(&self.core, range, parts)
     }
 }
 
@@ -341,42 +321,52 @@ where
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn core(&self) -> &Arc<ChannelCore<T, P, C>> {
         &self.core
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn try_take(&self) -> Option<T> {
         let range = self.try_claim_n(1)?;
-        let value = unsafe { self.core.take(range.high()) };
-        self.core.complete(range);
+        let sequence = range.high();
+
+        let value = unsafe { self.core.take(sequence) };
+        self.core.complete(sequence);
+
         Some(value)
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn take(&self) -> T {
         let range = self.claim_n(1);
-        let value = unsafe { self.core.take(range.high()) };
-        self.core.complete(range);
+        let sequence = range.high();
+
+        let value = unsafe { self.core.take(sequence) };
+        self.core.complete(sequence);
+
         value
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn try_lease(&self, n: usize) -> Option<impl ReadLease<T>> {
         let n = n as i64;
         self.core.assert_claim_size(n);
 
         let range = self.try_claim_n(n)?;
-        Some(self.core.read_lease(range))
+        let parts = unsafe { self.core.raw_parts(&range) };
+
+        Some(GenericReadLease::new(&self.core, range, parts))
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn lease(&self, n: usize) -> impl ReadLease<T> {
         let n = n as i64;
         self.core.assert_claim_size(n);
 
         let range = self.claim_n(n);
-        self.core.read_lease(range)
+        let parts = unsafe { self.core.raw_parts(&range) };
+
+        GenericReadLease::new(&self.core, range, parts)
     }
 }

@@ -26,7 +26,7 @@ pub(crate) trait ClaimEndpoint {
 
     fn gating(&self) -> &Self::Gating;
 
-    #[inline(always)]
+    #[inline]
     fn try_ensure_availability(&self, required: i64, limit: i64) -> AvailabilityResult {
         let cache = self.cache();
         let cached = cache.value();
@@ -49,7 +49,7 @@ pub(crate) trait ClaimEndpoint {
 
     fn try_claim(&self, n: i64, current: i64) -> ClaimResult;
 
-    #[inline(always)]
+    #[inline]
     fn try_available(&self, low: i64, limit: i64, gating: &Self::Gating) -> i64 {
         let high = gating.upper_bound();
         if high < low {
@@ -59,7 +59,7 @@ pub(crate) trait ClaimEndpoint {
         gating.highest_available(low, high, limit)
     }
 
-    #[inline(always)]
+    #[inline]
     fn try_claim_n(&self, n: i64) -> Option<LogicalRange> {
         let reservation = self.reservation();
         let mut current = reservation.reserved();
@@ -80,7 +80,7 @@ pub(crate) trait ClaimEndpoint {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     fn claim_n(&self, n: i64) -> LogicalRange {
         loop {
             if let Some(range) = self.try_claim_n(n) {
