@@ -3,7 +3,7 @@ use crate::claim::ClaimEndpoint;
 use crate::core::PushResult;
 use crate::core::{ChannelCore, GenericReceiver, GenericSender};
 use crate::cursor::{DirectCursor, TrackedCursor};
-use crate::lease::{ReadLease, WriteLease};
+use crate::lease::{ReadHandle, WriteHandle};
 use crate::reservation::{LocalReservation, SharedReservation};
 use crate::ring_buffer::RingBuffer;
 
@@ -35,13 +35,19 @@ macro_rules! sender {
             }
 
             #[inline]
-            pub fn try_lease(&self, n: usize) -> Option<impl WriteLease<T>> {
-                self.inner.try_lease(n)
+            pub fn with_lease<'core, F, O>(&'core self, n: usize, f: F) -> O
+            where
+                F: for<'lease> FnOnce(WriteHandle<'lease, 'core, T>) -> O,
+            {
+                self.inner.with_lease(n, f)
             }
 
             #[inline]
-            pub fn lease(&self, n: usize) -> impl WriteLease<T> {
-                self.inner.lease(n)
+            pub fn try_with_lease<'core, F, O>(&'core self, n: usize, f: F) -> Option<O>
+            where
+                F: for<'lease> FnOnce(WriteHandle<'lease, 'core, T>) -> O,
+            {
+                self.inner.try_with_lease(n, f)
             }
         }
     };
@@ -72,13 +78,19 @@ macro_rules! receiver {
             }
 
             #[inline]
-            pub fn try_lease(&self, n: usize) -> Option<impl ReadLease<T>> {
-                self.inner.try_lease(n)
+            pub fn with_lease<'core, F, O>(&'core self, n: usize, f: F) -> O
+            where
+                F: for<'lease> FnOnce(ReadHandle<'lease, 'core, T>) -> O,
+            {
+                self.inner.with_lease(n, f)
             }
 
             #[inline]
-            pub fn lease(&self, n: usize) -> impl ReadLease<T> {
-                self.inner.lease(n)
+            pub fn try_with_lease<'core, F, O>(&'core self, n: usize, f: F) -> Option<O>
+            where
+                F: for<'lease> FnOnce(ReadHandle<'lease, 'core, T>) -> O,
+            {
+                self.inner.try_with_lease(n, f)
             }
         }
     };

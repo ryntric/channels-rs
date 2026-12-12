@@ -24,14 +24,11 @@ fn bench_ring_buffer_offer_poll(c: &mut Criterion) {
 
     let handle = std::thread::spawn(move || {
         while is_running_clone.load(Ordering::Relaxed) {
-            if let Some(mut lease) = rx.try_lease(512) {
-                while let Some(event) = lease.take() {
+            rx.try_with_lease(512, |handle| {
+                for event in handle {
                     std::hint::black_box(event);
                 }
-                lease.commit().unwrap()
-            } else {
-                std::hint::spin_loop();
-            }
+            });
         }
     });
 
@@ -41,13 +38,11 @@ fn bench_ring_buffer_offer_poll(c: &mut Criterion) {
     let mut sequence = 0i32;
     group.bench_function("push_512", |b| {
         b.iter(|| {
-            let mut lease = tx.lease(512);
-
-            for i in 0..512i32 {
-                lease.write(Event::new(sequence.wrapping_add(i))).unwrap();
-            }
-            lease.commit().unwrap();
-
+            tx.with_lease(512, |mut handle| {
+                for i in 0..512i32 {
+                    handle.write(Event::new(sequence.wrapping_add(i))).unwrap();
+                }
+            });
             sequence = sequence.wrapping_add(512);
         });
     });

@@ -53,11 +53,7 @@ macro_rules! stress {
                     while received.load(Ordering::Relaxed) < total {
                         let before = out.len();
                         if $batch {
-                            if let Some(mut lease) = rx.try_lease(BATCH) {
-                                while let Some(v) = lease.take() {
-                                    out.push(v);
-                                }
-                            }
+                            rx.try_with_lease(BATCH, |mut handle| handle.for_each(|v| out.push(v)));
                         } else if let Some(v) = rx.try_take() {
                             out.push(v);
                         }
@@ -82,11 +78,12 @@ macro_rules! stress {
                         let mut i = 0;
                         while i < PER_PRODUCER {
                             let n = BATCH.min((PER_PRODUCER - i) as usize);
-                            let mut lease = tx.lease(n);
-                            for _ in 0..n {
-                                lease.write(encode(p, i));
-                                i += 1;
-                            }
+                            tx.with_lease(n, |mut handle| {
+                                for _ in 0..n {
+                                    handle.write(encode(p, i)).unwrap();
+                                    i += 1;
+                                }
+                            });
                         }
                     } else {
                         for i in 0..PER_PRODUCER {

@@ -1,7 +1,7 @@
 use crate::cache::Cache;
 use crate::claim::{AvailabilityResult, ClaimEndpoint};
 use crate::cursor::{ConsumerCursor, LogicalRange, ProducerCursor};
-use crate::lease::{GenericReadLease, GenericWriteLease, ReadLease, WriteLease};
+use crate::lease::{ReadHandle, ReadLease, WriteHandle, WriteLease};
 use crate::reservation::Reservation;
 use crate::ring_buffer::RingBuffer;
 
@@ -284,25 +284,43 @@ where
     }
 
     #[inline]
-    pub fn try_lease(&self, n: usize) -> Option<impl WriteLease<T>> {
+    pub fn try_with_lease<'core, F, O>(&'core self, n: usize, f: F) -> Option<O>
+    where
+        F: for<'lease> FnOnce(WriteHandle<'lease, 'core, T>) -> O,
+    {
         let n = n as i64;
         self.core.assert_claim_size(n);
 
         let range = self.try_claim_n(n)?;
         let parts = unsafe { self.core.raw_parts(&range) };
 
-        Some(GenericWriteLease::new(&self.core, range, parts))
+        let mut lease = WriteLease::new(&self.core, range, parts);
+
+        let result = f(lease.handle());
+
+        lease.commit().expect("Incomplete write");
+
+        Some(result)
     }
 
     #[inline]
-    pub fn lease(&self, n: usize) -> impl WriteLease<T> {
+    pub fn with_lease<'core, F, O>(&'core self, n: usize, f: F) -> O
+    where
+        F: for<'lease> FnOnce(WriteHandle<'lease, 'core, T>) -> O,
+    {
         let n = n as i64;
         self.core.assert_claim_size(n);
 
         let range = self.claim_n(n);
         let parts = unsafe { self.core.raw_parts(&range) };
 
-        GenericWriteLease::new(&self.core, range, parts)
+        let mut lease = WriteLease::new(&self.core, range, parts);
+
+        let result = f(lease.handle());
+
+        lease.commit().expect("Incomplete write");
+
+        result
     }
 }
 
@@ -349,24 +367,42 @@ where
     }
 
     #[inline]
-    pub fn try_lease(&self, n: usize) -> Option<impl ReadLease<T>> {
+    pub fn try_with_lease<'core, F, O>(&'core self, n: usize, f: F) -> Option<O>
+    where
+        F: for<'lease> FnOnce(ReadHandle<'lease, 'core, T>) -> O,
+    {
         let n = n as i64;
         self.core.assert_claim_size(n);
 
         let range = self.try_claim_n(n)?;
         let parts = unsafe { self.core.raw_parts(&range) };
 
-        Some(GenericReadLease::new(&self.core, range, parts))
+        let mut lease = ReadLease::new(&self.core, range, parts);
+
+        let result = f(lease.handle());
+
+        lease.commit().expect("Incomplete read");
+
+        Some(result)
     }
 
     #[inline]
-    pub fn lease(&self, n: usize) -> impl ReadLease<T> {
+    pub fn with_lease<'core, F, O>(&'core self, n: usize, f: F) -> O
+    where
+        F: for<'lease> FnOnce(ReadHandle<'lease, 'core, T>) -> O,
+    {
         let n = n as i64;
         self.core.assert_claim_size(n);
 
         let range = self.claim_n(n);
         let parts = unsafe { self.core.raw_parts(&range) };
 
-        GenericReadLease::new(&self.core, range, parts)
+        let mut lease = ReadLease::new(&self.core, range, parts);
+
+        let result = f(lease.handle());
+
+        lease.commit().expect("Incomplete read");
+
+        result
     }
 }
