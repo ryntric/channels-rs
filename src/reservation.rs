@@ -1,7 +1,7 @@
 use crate::cursor::LogicalRange;
 use crate::sequence::{LocalSequence, SharedSequence};
+use alloc::sync::Arc;
 use core::sync::atomic::Ordering::Relaxed;
-use std::sync::Arc;
 
 pub(crate) type ReservationResult = Result<LogicalRange, i64>;
 

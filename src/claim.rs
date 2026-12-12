@@ -2,6 +2,15 @@ use crate::cache::Cache;
 use crate::cursor::{Cursor, LogicalRange};
 use crate::reservation::Reservation;
 
+#[inline]
+fn yield_now() {
+    #[cfg(feature = "std")]
+    std::thread::yield_now();
+
+    #[cfg(not(feature = "std"))]
+    core::hint::spin_loop();
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ClaimResult {
     Claimed(LogicalRange),
@@ -71,7 +80,7 @@ pub(crate) trait ClaimEndpoint {
                 }
                 ClaimResult::Contended(actual) => {
                     current = actual;
-                    std::thread::yield_now();
+                    yield_now();
                 }
                 ClaimResult::Unavailable => {
                     return None;
@@ -86,7 +95,7 @@ pub(crate) trait ClaimEndpoint {
             if let Some(range) = self.try_claim_n(n) {
                 break range;
             }
-            std::thread::yield_now();
+            yield_now();
         }
     }
 }

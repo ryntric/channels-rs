@@ -15,7 +15,6 @@ keywords = [
 categories = ["concurrency", "data-structures"]
 
 [features]
-default = ["std"]
 std = []
 
 [dev-dependencies]

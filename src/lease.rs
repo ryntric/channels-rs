@@ -3,7 +3,7 @@ use crate::core::ChannelCore;
 use crate::cursor::{ConsumerCursor, LogicalRange, ProducerCursor};
 use crate::slot::ReadSlot;
 use core::fmt::{Debug, Formatter};
-use std::mem::MaybeUninit;
+use core::iter::FusedIterator;
 
 pub struct WriteHandle<'lease, 'core, T> {
     parts: &'lease mut RawParts<'core, T>,
@@ -18,12 +18,6 @@ impl<T> WriteHandle<'_, '_, T> {
 
         slot.write(value);
         Result::Ok(())
-    }
-
-    #[cfg(feature = "emplace")]
-    #[inline]
-    pub unsafe fn slot(&mut self) -> Option<&mut MaybeUninit<T>> {
-        self.parts.next()
     }
 }
 
@@ -72,7 +66,7 @@ impl<T> ExactSizeIterator for ReadHandle<'_, '_, T> {
     }
 }
 
-impl<T> std::iter::FusedIterator for ReadHandle<'_, '_, T> {}
+impl<T> FusedIterator for ReadHandle<'_, '_, T> {}
 
 pub(crate) struct WriteLease<'core, T, P, C>
 where

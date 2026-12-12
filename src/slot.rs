@@ -1,5 +1,5 @@
-use std::mem::{ManuallyDrop, MaybeUninit};
-use std::ops::{Deref, DerefMut};
+use core::mem::{ManuallyDrop, MaybeUninit};
+use core::ops::{Deref, DerefMut};
 
 #[repr(transparent)]
 pub struct ReadSlot<'slot, T>(&'slot mut MaybeUninit<T>);
