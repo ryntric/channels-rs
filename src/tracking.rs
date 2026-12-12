@@ -1,11 +1,7 @@
 use crate::buffer::Buffer;
-use crate::cursor::LogicalRange;
 use crate::sequence::INITIAL_VALUE;
 use core::sync::atomic::AtomicI64;
 use core::sync::atomic::Ordering::{Acquire, Release};
-use std::sync::atomic::Ordering::Relaxed;
-
-const INVALIDATION_BIT: i64 = 0x1;
 
 pub(crate) struct TrackingBuffer {
     inner: Buffer<AtomicI64>,
@@ -29,23 +25,13 @@ impl TrackingBuffer {
         }
 
         for sequence in low..=upper {
-            let value = unsafe { self.inner.get_ref(sequence) };
-            let raw = value.load(Acquire);
-            let generation = (raw & !INVALIDATION_BIT) | (sequence & INVALIDATION_BIT);
+            let generation = unsafe { self.inner.get_ref(sequence) }.load(Acquire);
             if generation < sequence {
                 return sequence - 1;
             }
         }
 
         upper
-    }
-
-    #[inline]
-    pub unsafe fn invalidate(&self, range: &LogicalRange) {
-        for sequence in range {
-            let value = unsafe { self.inner.get_ref(sequence) };
-            value.store(sequence ^ INVALIDATION_BIT, Relaxed);
-        }
     }
 
     #[inline]

@@ -42,6 +42,13 @@ pub struct RawParts<'a, T> {
     second: SlicePtr<'a, T>,
 }
 
+impl<T> RawParts<'_, T> {
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.first.len + self.second.len
+    }
+}
+
 impl<'a, T> Iterator for RawParts<'a, T> {
     type Item = &'a mut MaybeUninit<T>;
 
@@ -184,31 +191,10 @@ impl<T> Buffer<T> {
         RawParts { first, second }
     }
 
-    #[inline]
-    pub unsafe fn drop(&self, sequence: i64) {
-        let index = self.wrap_sequence(sequence);
-        unsafe { (*self.ptr.as_ptr().add(index)).assume_init_drop() }
-    }
-
-    #[inline]
-    pub unsafe fn drop_range(&self, range: &LogicalRange) {
-        let parts = unsafe { self.raw_parts(range) };
-        for slot in parts {
-            unsafe { slot.assume_init_drop() }
-        }
-    }
-
-    /// # Safety
-    ///
-    /// Every slot in the range must contain a valid T.
-    /// Each slot must be visited at most once.
-    /// No concurrent access or outstanding references are allowed.
-    pub unsafe fn free(self, ranges: &[LogicalRange]) {
-        for range in ranges {
-            for sequence in range.low()..=range.high() {
-                let index = self.wrap_sequence(sequence);
-                unsafe { (*self.ptr.as_ptr().add(index)).assume_init_drop() }
-            }
+    pub unsafe fn free(self, range: LogicalRange) {
+        for sequence in range.low()..=range.high() {
+            let index = self.wrap_sequence(sequence);
+            unsafe { (*self.ptr.as_ptr().add(index)).assume_init_drop() }
         }
     }
 }

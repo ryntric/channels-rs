@@ -9,6 +9,13 @@ struct Event {
     number: i32,
 }
 
+impl Event {
+    #[inline(always)]
+    pub fn new(value: i32) -> Self {
+        Self { number: value }
+    }
+}
+
 fn bench_ring_buffer_offer_poll(c: &mut Criterion) {
     let (tx, rx) = spmc::<Event>(8192);
     let is_running = Arc::new(AtomicBool::new(true));
@@ -21,12 +28,10 @@ fn bench_ring_buffer_offer_poll(c: &mut Criterion) {
 
         let handle = std::thread::spawn(move || {
             while is_running_clone.load(Ordering::Relaxed) {
-                if let Some(lease) = rx_clone.try_lease(1) {
-                    for value in lease {
-                        std::hint::black_box(value);
-                    }
+                if let Some(event) = rx_clone.try_take() {
+                    std::hint::black_box(event);
                 } else {
-					std::thread::yield_now();
+                    std::hint::spin_loop();
                 }
             }
         });
@@ -38,9 +43,7 @@ fn bench_ring_buffer_offer_poll(c: &mut Criterion) {
     group.bench_function("push", |b| {
         let mut sequence = 0i32;
         b.iter(|| {
-            tx.push(Event {
-                number: sequence.wrapping_add(1),
-            });
+            tx.push(Event::new(sequence));
             sequence = sequence.wrapping_add(1);
         });
     });

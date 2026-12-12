@@ -39,17 +39,7 @@ impl<T> RingBuffer<T> {
         unsafe { self.inner.raw_parts(range) }
     }
 
-    #[inline]
-    pub unsafe fn drop(&self, sequence: i64) {
-        unsafe { self.inner.drop(sequence) }
-    }
-
-    #[inline]
-    pub unsafe fn drop_range(&self, range: &LogicalRange) {
-        unsafe { self.inner.drop_range(range) }
-    }
-
-    pub unsafe fn free(self, ranges: &[LogicalRange]) {
-        unsafe { self.inner.free(ranges) }
+    pub unsafe fn free(self, range: LogicalRange) {
+        unsafe { self.inner.free(range) }
     }
 }

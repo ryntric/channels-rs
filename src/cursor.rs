@@ -17,8 +17,13 @@ impl LogicalRange {
     }
 
     #[inline]
+    pub fn len_i64(&self) -> i64 {
+        self.high - self.low + 1
+    }
+
+    #[inline]
     pub fn len(&self) -> usize {
-        (self.high - self.low + 1) as usize
+        self.len_i64() as usize
     }
 
     #[inline]
@@ -56,10 +61,6 @@ pub(crate) trait Cursor {
     fn upper_bound(&self) -> i64;
 
     fn highest_available(&self, low: i64, high: i64, limit: i64) -> i64;
-}
-
-pub(crate) trait CancellableCursor<R: Reservation>: Cursor {
-    fn cancel(&self, reservation: &R, range: LogicalRange);
 }
 
 pub(crate) trait ProducerCursor: Cursor {

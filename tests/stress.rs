@@ -54,7 +54,7 @@ macro_rules! stress {
                         let before = out.len();
                         if $batch {
                             if let Some(mut lease) = rx.try_lease(BATCH) {
-                                while let Some(v) = lease.read() {
+                                while let Some(v) = lease.take() {
                                     out.push(v);
                                 }
                             }
