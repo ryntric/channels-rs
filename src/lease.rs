@@ -1,6 +1,7 @@
 use crate::buffer::RawParts;
 use crate::core::ChannelCore;
 use crate::cursor::{ConsumerCursor, LogicalRange, ProducerCursor};
+use crate::slot::ReadSlot;
 use core::fmt::{Debug, Formatter};
 use std::mem::MaybeUninit;
 
@@ -32,25 +33,29 @@ pub struct ReadHandle<'lease, 'core, T> {
 
 impl<T> ReadHandle<'_, '_, T> {
     #[inline]
-    pub fn take(&mut self) -> Option<T> {
+    pub fn peek(&self) -> Option<&T> {
         self.parts
-            .next()
-            .map(|slot| unsafe { slot.assume_init_read() })
+            .peek()
+            .map(|slot| unsafe { slot.assume_init_ref() })
     }
 
-    #[cfg(feature = "emplace")]
     #[inline]
-    pub unsafe fn slot(&mut self) -> Option<&MaybeUninit<T>> {
-        self.parts.next().map(|slot| &*slot)
+    pub fn peek_mut(&mut self) -> Option<&mut T> {
+        self.parts
+            .peek_mut()
+            .map(|slot| unsafe { slot.assume_init_mut() })
     }
 }
 
-impl<T> Iterator for ReadHandle<'_, '_, T> {
-    type Item = T;
+impl<'lease, 'core, T> Iterator for ReadHandle<'lease, 'core, T>
+where
+    'core: 'lease,
+{
+    type Item = ReadSlot<'lease, T>;
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        self.take()
+        self.parts.next().map(|slot| unsafe { ReadSlot::new(slot) })
     }
 
     #[inline]
@@ -100,17 +105,18 @@ where
     }
 
     #[inline]
-    pub(crate) fn commit(self) -> Result<(), Self> {
-        if self.remaining() == 0 {
-            self.core.publish_range(self.range);
-            return Result::Ok(());
-        }
-        Result::Err(self)
-    }
-
-    #[inline]
     fn remaining(&self) -> usize {
         self.parts.len()
+    }
+}
+
+impl<T, P, C> Drop for WriteLease<'_, T, P, C>
+where
+    P: ProducerCursor,
+    C: ConsumerCursor,
+{
+    fn drop(&mut self) {
+        self.core.publish_range(self.range);
     }
 }
 
@@ -157,15 +163,6 @@ where
     }
 
     #[inline]
-    pub(crate) fn commit(self) -> Result<(), Self> {
-        if self.remaining() == 0 {
-            self.core.complete_range(self.range);
-            return Result::Ok(());
-        }
-        Result::Err(self)
-    }
-
-    #[inline]
     fn remaining(&self) -> usize {
         self.parts.len()
     }
@@ -181,5 +178,19 @@ where
             .field("remaining", &self.remaining())
             .field("range", &self.range)
             .finish()
+    }
+}
+
+impl<T, P, C> Drop for ReadLease<'_, T, P, C>
+where
+    P: ProducerCursor,
+    C: ConsumerCursor,
+{
+    #[inline]
+    fn drop(&mut self) {
+        for slot in self.parts.by_ref() {
+            unsafe { slot.assume_init_drop() }
+        }
+        self.core.complete_range(self.range);
     }
 }

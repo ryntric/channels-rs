@@ -1,26 +1,27 @@
 use crate::cache::LocalCache;
 use crate::claim::ClaimEndpoint;
 use crate::core::PushResult;
-use crate::core::{ChannelCore, GenericReceiver, GenericSender};
+use crate::core::{ChannelCore, InternalReceiver, InternalSender};
 use crate::cursor::{DirectCursor, TrackedCursor};
 use crate::lease::{ReadHandle, WriteHandle};
 use crate::reservation::{LocalReservation, SharedReservation};
 use crate::ring_buffer::RingBuffer;
 
 use alloc::sync::Arc;
+use crate::slot::ReadSlot;
 
 macro_rules! sender {
     (
         $name:ident, $K:ty, $R:ty, $P:ty, $C:ty
     ) => {
         pub struct $name<T> {
-            inner: GenericSender<T, $K, $R, $P, $C>,
+            inner: InternalSender<T, $K, $R, $P, $C>,
         }
 
         impl<T> $name<T> {
             fn new(cache: $K, reservation: $R, core: Arc<ChannelCore<T, $P, $C>>) -> Self {
                 Self {
-                    inner: GenericSender::new(cache, reservation, core),
+                    inner: InternalSender::new(cache, reservation, core),
                 }
             }
 
@@ -58,22 +59,22 @@ macro_rules! receiver {
         $name:ident, $K:ty, $R:ty, $P:ty, $C:ty
     ) => {
         pub struct $name<T> {
-            inner: GenericReceiver<T, $K, $R, $P, $C>,
+            inner: InternalReceiver<T, $K, $R, $P, $C>,
         }
         impl<T> $name<T> {
             fn new(cache: $K, reservation: $R, core: Arc<ChannelCore<T, $P, $C>>) -> Self {
                 Self {
-                    inner: GenericReceiver::new(cache, reservation, core),
+                    inner: InternalReceiver::new(cache, reservation, core),
                 }
             }
 
             #[inline]
-            pub fn try_take(&self) -> Option<T> {
+            pub fn try_take(&self) -> Option<ReadSlot<'_, T>> {
                 self.inner.try_take()
             }
 
             #[inline]
-            pub fn take(&self) -> T {
+            pub fn take(&self) -> ReadSlot<'_, T> {
                 self.inner.take()
             }
 

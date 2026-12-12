@@ -10,6 +10,7 @@ use crate::claim;
 use alloc::sync::Arc;
 use claim::ClaimResult;
 use core::mem::MaybeUninit;
+use crate::slot::ReadSlot;
 
 pub type PushResult<T> = Result<(), T>;
 
@@ -47,7 +48,7 @@ where
     }
 
     #[inline]
-    pub unsafe fn take(&self, sequence: i64) -> T {
+    pub unsafe fn take(&self, sequence: i64) -> ReadSlot<'_, T> {
         unsafe { self.ring_buffer.take(sequence) }
     }
 
@@ -103,7 +104,7 @@ where
     }
 }
 
-pub(crate) struct GenericSender<T, K, R, P, C>
+pub(crate) struct InternalSender<T, K, R, P, C>
 where
     P: ProducerCursor,
     C: ConsumerCursor,
@@ -113,101 +114,7 @@ where
     core: Arc<ChannelCore<T, P, C>>,
 }
 
-pub(crate) struct GenericReceiver<T, K, R, P, C>
-where
-    P: ProducerCursor,
-    C: ConsumerCursor,
-{
-    cache: K,
-    reservation: R,
-    core: Arc<ChannelCore<T, P, C>>,
-}
-
-impl<T, K, R, P, C> ClaimEndpoint for GenericSender<T, K, R, P, C>
-where
-    K: Cache,
-    R: Reservation,
-    P: ProducerCursor,
-    C: ConsumerCursor,
-{
-    type Cache = K;
-    type Reservation = R;
-    type Gating = C;
-
-    #[inline]
-    fn cache(&self) -> &Self::Cache {
-        &self.cache
-    }
-
-    #[inline]
-    fn reservation(&self) -> &Self::Reservation {
-        &self.reservation
-    }
-
-    #[inline]
-    fn gating(&self) -> &Self::Gating {
-        self.core.consumer_cursor()
-    }
-
-    #[inline]
-    fn try_claim(&self, n: i64, current: i64) -> ClaimResult {
-        let next = current + n;
-        let required = next - self.core.capacity();
-        if self.try_ensure_availability(required, next) == AvailabilityResult::Unavailable {
-            return ClaimResult::Unavailable;
-        }
-
-        match self.reservation().try_reserve(current, next) {
-            Ok(sequence) => ClaimResult::Claimed(sequence),
-            Err(actual) => ClaimResult::Contended(actual),
-        }
-    }
-}
-
-impl<T, K, R, P, C> ClaimEndpoint for GenericReceiver<T, K, R, P, C>
-where
-    K: Cache,
-    R: Reservation,
-    P: ProducerCursor,
-    C: ConsumerCursor,
-{
-    type Cache = K;
-    type Reservation = R;
-    type Gating = P;
-
-    #[inline]
-    fn cache(&self) -> &Self::Cache {
-        &self.cache
-    }
-
-    #[inline]
-    fn reservation(&self) -> &Self::Reservation {
-        &self.reservation
-    }
-
-    #[inline]
-    fn gating(&self) -> &Self::Gating {
-        self.core.producer_cursor()
-    }
-
-    #[inline]
-    fn try_claim(&self, n: i64, current: i64) -> ClaimResult {
-        if self.try_ensure_availability(current + 1, current + n) == AvailabilityResult::Unavailable
-        {
-            return ClaimResult::Unavailable;
-        }
-
-        let cache = self.cache();
-        let next = core::cmp::min(current + n, cache.value());
-
-        match self.reservation().try_reserve(current, next) {
-            Ok(range) => ClaimResult::Claimed(range),
-            Err(actual) => ClaimResult::Contended(actual),
-        }
-    }
-}
-
-impl<T, K, R, P, C> GenericSender<T, K, R, P, C>
+impl<T, K, R, P, C> InternalSender<T, K, R, P, C>
 where
     K: Cache,
     R: Reservation,
@@ -298,8 +205,6 @@ where
 
         let result = f(lease.handle());
 
-        lease.commit().expect("Incomplete write");
-
         Some(result)
     }
 
@@ -318,13 +223,105 @@ where
 
         let result = f(lease.handle());
 
-        lease.commit().expect("Incomplete write");
-
         result
     }
 }
 
-impl<T, K, R, P, C> GenericReceiver<T, K, R, P, C>
+impl<T, K, R, P, C> ClaimEndpoint for InternalSender<T, K, R, P, C>
+where
+    K: Cache,
+    R: Reservation,
+    P: ProducerCursor,
+    C: ConsumerCursor,
+{
+    type Cache = K;
+    type Reservation = R;
+    type Gating = C;
+
+    #[inline]
+    fn cache(&self) -> &Self::Cache {
+        &self.cache
+    }
+
+    #[inline]
+    fn reservation(&self) -> &Self::Reservation {
+        &self.reservation
+    }
+
+    #[inline]
+    fn gating(&self) -> &Self::Gating {
+        self.core.consumer_cursor()
+    }
+
+    #[inline]
+    fn try_claim(&self, n: i64, current: i64) -> ClaimResult {
+        let next = current + n;
+        let required = next - self.core.capacity();
+        if self.try_ensure_availability(required, next) == AvailabilityResult::Unavailable {
+            return ClaimResult::Unavailable;
+        }
+
+        match self.reservation().try_reserve(current, next) {
+            Ok(sequence) => ClaimResult::Claimed(sequence),
+            Err(actual) => ClaimResult::Contended(actual),
+        }
+    }
+}
+
+pub(crate) struct InternalReceiver<T, K, R, P, C>
+where
+    P: ProducerCursor,
+    C: ConsumerCursor,
+{
+    cache: K,
+    reservation: R,
+    core: Arc<ChannelCore<T, P, C>>,
+}
+
+impl<T, K, R, P, C> ClaimEndpoint for InternalReceiver<T, K, R, P, C>
+where
+    K: Cache,
+    R: Reservation,
+    P: ProducerCursor,
+    C: ConsumerCursor,
+{
+    type Cache = K;
+    type Reservation = R;
+    type Gating = P;
+
+    #[inline]
+    fn cache(&self) -> &Self::Cache {
+        &self.cache
+    }
+
+    #[inline]
+    fn reservation(&self) -> &Self::Reservation {
+        &self.reservation
+    }
+
+    #[inline]
+    fn gating(&self) -> &Self::Gating {
+        self.core.producer_cursor()
+    }
+
+    #[inline]
+    fn try_claim(&self, n: i64, current: i64) -> ClaimResult {
+        if self.try_ensure_availability(current + 1, current + n) == AvailabilityResult::Unavailable
+        {
+            return ClaimResult::Unavailable;
+        }
+
+        let cache = self.cache();
+        let next = core::cmp::min(current + n, cache.value());
+
+        match self.reservation().try_reserve(current, next) {
+            Ok(range) => ClaimResult::Claimed(range),
+            Err(actual) => ClaimResult::Contended(actual),
+        }
+    }
+}
+
+impl<T, K, R, P, C> InternalReceiver<T, K, R, P, C>
 where
     K: Cache,
     R: Reservation,
@@ -345,7 +342,7 @@ where
     }
 
     #[inline]
-    pub fn try_take(&self) -> Option<T> {
+    pub fn try_take(&self) -> Option<ReadSlot<'_, T>> {
         let range = self.try_claim_n(1)?;
         let sequence = range.high();
 
@@ -356,7 +353,7 @@ where
     }
 
     #[inline]
-    pub fn take(&self) -> T {
+    pub fn take(&self) -> ReadSlot<'_, T> {
         let range = self.claim_n(1);
         let sequence = range.high();
 
@@ -381,8 +378,6 @@ where
 
         let result = f(lease.handle());
 
-        lease.commit().expect("Incomplete read");
-
         Some(result)
     }
 
@@ -400,8 +395,6 @@ where
         let mut lease = ReadLease::new(&self.core, range, parts);
 
         let result = f(lease.handle());
-
-        lease.commit().expect("Incomplete read");
 
         result
     }

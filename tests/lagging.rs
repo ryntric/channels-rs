@@ -10,11 +10,11 @@ fn mpmc_lagging_producer_makes_progress() {
 	let tx_b = tx_a.clone();
 
 	tx_a.push(0);
-	assert_eq!(rx.take(), 0);
+	assert_eq!(rx.take().into_inner(), 0);
 
 	for i in 0..1_000 {
 		tx_b.push(i);
-		assert_eq!(rx.take(), i);
+		assert_eq!(rx.take().into_inner(), i);
 	}
 
 	let deadline = Instant::now() + Duration::from_secs(2);
@@ -24,7 +24,7 @@ fn mpmc_lagging_producer_makes_progress() {
 		}
 		assert!(Instant::now() < deadline, "lagging producer is stuck");
 	}
-	assert_eq!(rx.take(), 42);
+	assert_eq!(rx.take().into_inner(), 42);
 }
 
 /// Same as above, for a receiver that lags behind other receivers.
@@ -35,18 +35,18 @@ fn mpmc_lagging_consumer_makes_progress() {
 	let rx_b = rx_a.clone();
 
 	tx.push(0);
-	assert_eq!(rx_a.take(), 0);
+	assert_eq!(rx_a.take().into_inner(), 0);
 
 	for i in 0..1_000 {
 		tx.push(i);
-		assert_eq!(rx_b.take(), i);
+		assert_eq!(rx_b.take().into_inner(), i);
 	}
 
 	tx.push(42);
 	let deadline = Instant::now() + Duration::from_secs(2);
 	loop {
 		if let Some(v) = rx_a.try_take() {
-			assert_eq!(v, 42);
+			assert_eq!(v.into_inner(), 42);
 			break;
 		}
 		assert!(Instant::now() < deadline, "lagging consumer is stuck");

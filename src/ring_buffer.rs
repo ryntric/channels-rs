@@ -1,6 +1,7 @@
 use crate::buffer::{Buffer, RawParts};
 use crate::cursor::LogicalRange;
 use core::mem::MaybeUninit;
+use crate::slot::ReadSlot;
 
 pub(crate) struct RingBuffer<T> {
     inner: Buffer<T>,
@@ -24,7 +25,7 @@ impl<T> RingBuffer<T> {
     }
 
     #[inline]
-    pub unsafe fn take(&self, sequence: i64) -> T {
+    pub unsafe fn take(&self, sequence: i64) -> ReadSlot<'_, T> {
         unsafe { self.inner.take(sequence) }
     }
 
@@ -35,7 +36,7 @@ impl<T> RingBuffer<T> {
     }
 
     #[inline]
-    pub unsafe fn raw_parts<'a>(&self, range: &LogicalRange) -> RawParts<'a, T> {
+    pub unsafe fn raw_parts(&self, range: &LogicalRange) -> RawParts<'_, T> {
         unsafe { self.inner.raw_parts(range) }
     }
 

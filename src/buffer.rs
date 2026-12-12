@@ -1,4 +1,5 @@
 use crate::cursor::LogicalRange;
+use crate::slot::ReadSlot;
 use alloc::alloc::{alloc, dealloc, handle_alloc_error};
 use core::alloc::Layout;
 use core::any::type_name;
@@ -13,10 +14,30 @@ struct SliceRange {
     pub second_len: usize,
 }
 
-pub struct SlicePtr<'a, T> {
+pub(crate) struct SlicePtr<'a, T> {
     ptr: *mut MaybeUninit<T>,
     len: usize,
     phantom: PhantomData<&'a mut MaybeUninit<T>>,
+}
+
+impl<T> SlicePtr<'_, T> {
+    #[inline]
+    pub fn peek(&self) -> Option<&MaybeUninit<T>> {
+        if self.len == 0 {
+            return None;
+        }
+
+        Some(unsafe { &*self.ptr })
+    }
+
+    #[inline]
+    pub fn peek_mut(&mut self) -> Option<&mut MaybeUninit<T>> {
+        if self.len == 0 {
+            return None;
+        }
+
+        Some(unsafe { &mut *self.ptr })
+    }
 }
 
 impl<'a, T> Iterator for SlicePtr<'a, T> {
@@ -46,6 +67,16 @@ impl<T> RawParts<'_, T> {
     #[inline]
     pub fn len(&self) -> usize {
         self.first.len + self.second.len
+    }
+
+    #[inline]
+    pub fn peek(&self) -> Option<&MaybeUninit<T>> {
+        self.first.peek().or_else(|| self.second.peek())
+    }
+
+    #[inline]
+    pub fn peek_mut(&mut self) -> Option<&mut MaybeUninit<T>> {
+        self.first.peek_mut().or_else(|| self.second.peek_mut())
     }
 }
 
@@ -138,9 +169,13 @@ impl<T> Buffer<T> {
     }
 
     #[inline]
-    pub unsafe fn take(&self, sequence: i64) -> T {
+    pub unsafe fn take(&self, sequence: i64) -> ReadSlot<'_, T> {
         let index = self.wrap_sequence(sequence);
-        unsafe { (*self.ptr.as_ptr().add(index)).assume_init_read() }
+
+        unsafe {
+            let slot = &mut *self.ptr.as_ptr().add(index);
+            ReadSlot::new(slot)
+        }
     }
 
     #[inline]
@@ -173,9 +208,9 @@ impl<T> Buffer<T> {
     }
 
     #[inline]
-    pub unsafe fn raw_parts<'a>(&self, range: &LogicalRange) -> RawParts<'a, T> {
+    pub unsafe fn raw_parts(&self, range: &LogicalRange) -> RawParts<'_, T> {
         let slice_range = self.slice_range(range);
-        let ptr = self.ptr.as_ptr().cast::<MaybeUninit<T>>();
+        let ptr = self.ptr.as_ptr();
         let first = SlicePtr {
             ptr: unsafe { ptr.add(slice_range.start) },
             len: slice_range.first_len,
@@ -192,9 +227,12 @@ impl<T> Buffer<T> {
     }
 
     pub unsafe fn free(self, range: LogicalRange) {
-        for sequence in range.low()..=range.high() {
-            let index = self.wrap_sequence(sequence);
-            unsafe { (*self.ptr.as_ptr().add(index)).assume_init_drop() }
+        if core::mem::needs_drop::<T>() {
+            let parts = unsafe { self.raw_parts(&range) };
+
+            for slot in parts {
+                unsafe { slot.assume_init_drop() };
+            }
         }
     }
 }

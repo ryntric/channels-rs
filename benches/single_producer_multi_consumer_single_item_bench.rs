@@ -3,7 +3,7 @@ use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-#[derive(Copy, Clone, Default)]
+#[derive(Clone, Default, Debug)]
 struct Event {
     #[allow(dead_code)]
     number: i32,
@@ -28,8 +28,8 @@ fn bench_ring_buffer_offer_poll(c: &mut Criterion) {
 
         let handle = std::thread::spawn(move || {
             while is_running_clone.load(Ordering::Relaxed) {
-                if let Some(event) = rx_clone.try_take() {
-                    std::hint::black_box(event);
+                if let Some(slot) = rx_clone.try_take() {
+                    std::hint::black_box(slot.into_inner());
                 } else {
                     std::hint::spin_loop();
                 }

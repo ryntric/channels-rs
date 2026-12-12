@@ -17,4 +17,5 @@ pub(crate) mod tracking;
 pub mod channels;
 pub mod lease;
 pub mod prelude;
+pub mod slot;
 // pub mod coordinator;

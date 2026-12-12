@@ -53,9 +53,9 @@ macro_rules! stress {
                     while received.load(Ordering::Relaxed) < total {
                         let before = out.len();
                         if $batch {
-                            rx.try_with_lease(BATCH, |mut handle| handle.for_each(|v| out.push(v)));
+                            rx.try_with_lease(BATCH, |mut handle| handle.for_each(|v| out.push(v.into_inner())));
                         } else if let Some(v) = rx.try_take() {
-                            out.push(v);
+                            out.push(v.into_inner());
                         }
                         let got = out.len() - before;
                         if got == 0 {
