@@ -1,6 +1,5 @@
 use crate::buffer::{Buffer, RawParts};
 use crate::cursor::LogicalRange;
-use core::mem::MaybeUninit;
 use crate::slot::ReadSlot;
 
 pub(crate) struct RingBuffer<T> {
@@ -27,12 +26,6 @@ impl<T> RingBuffer<T> {
     #[inline]
     pub unsafe fn take(&self, sequence: i64) -> ReadSlot<'_, T> {
         unsafe { self.inner.take(sequence) }
-    }
-
-    #[cfg(feature = "emplace")]
-    #[inline]
-    pub unsafe fn get_ptr(&self, sequence: i64) -> *mut MaybeUninit<T> {
-        unsafe { self.inner.get_ptr(sequence) }
     }
 
     #[inline]

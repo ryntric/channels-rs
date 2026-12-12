@@ -17,7 +17,6 @@ categories = ["concurrency", "data-structures"]
 [features]
 default = ["std"]
 std = []
-emplace = []
 
 [dev-dependencies]
 criterion = { version = "0.8.2" }

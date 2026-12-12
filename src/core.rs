@@ -7,10 +7,9 @@ use crate::ring_buffer::RingBuffer;
 
 use crate::buffer::RawParts;
 use crate::claim;
+use crate::slot::ReadSlot;
 use alloc::sync::Arc;
 use claim::ClaimResult;
-use core::mem::MaybeUninit;
-use crate::slot::ReadSlot;
 
 pub type PushResult<T> = Result<(), T>;
 
@@ -60,12 +59,6 @@ where
     #[inline]
     pub unsafe fn raw_parts(&self, range: &LogicalRange) -> RawParts<'_, T> {
         unsafe { self.ring_buffer.raw_parts(range) }
-    }
-
-    #[cfg(feature = "emplace")]
-    #[inline]
-    pub unsafe fn get_ptr(&self, sequence: i64) -> *mut MaybeUninit<T> {
-        unsafe { self.ring_buffer.get_ptr(sequence) }
     }
 
     #[inline]
@@ -148,45 +141,12 @@ where
         Ok(())
     }
 
-    #[cfg(feature = "emplace")]
-    #[inline]
-    pub unsafe fn try_emplace<F>(&self, f: F) -> PushResult<F>
-    where
-        F: FnOnce(&mut MaybeUninit<T>),
-    {
-        let Some(range) = self.try_claim_n(1) else {
-            return Err(f);
-        };
-
-        let sequence = range.high();
-
-        unsafe { f(&mut *self.core.get_ptr(sequence)) };
-
-        self.core.publish(sequence);
-
-        Ok(())
-    }
-
     #[inline]
     pub fn push(&self, value: T) {
         let range = self.claim_n(1);
         let sequence = range.high();
 
         unsafe { self.core.write(sequence, value) }
-        self.core.publish(sequence);
-    }
-
-    #[cfg(feature = "emplace")]
-    #[inline]
-    pub unsafe fn emplace<F>(&self, f: F)
-    where
-        F: FnOnce(&mut MaybeUninit<T>),
-    {
-        let range = self.claim_n(1);
-        let sequence = range.high();
-
-        unsafe { f(&mut *self.core.get_ptr(sequence)) };
-
         self.core.publish(sequence);
     }
 

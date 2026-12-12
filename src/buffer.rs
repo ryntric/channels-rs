@@ -184,13 +184,6 @@ impl<T> Buffer<T> {
         unsafe { (*self.ptr.as_ptr().add(index)).assume_init_ref() }
     }
 
-    #[cfg(feature = "emplace")]
-    #[inline]
-    pub unsafe fn get_ptr(&self, sequence: i64) -> *mut MaybeUninit<T> {
-        let index = self.wrap_sequence(sequence);
-        unsafe { self.ptr.as_ptr().add(index) }
-    }
-
     #[inline]
     fn slice_range(&self, range: &LogicalRange) -> SliceRange {
         let start = self.wrap_sequence(range.low());
